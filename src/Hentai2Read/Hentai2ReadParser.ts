@@ -12,8 +12,7 @@ import {
 } from './Hentai2ReadHelper'
 import {
     categories,
-    getTagId,
-    tags
+    getTagId
 } from './Hentai2ReadTags'
 
 const parseInertiaProps = <T>($: CheerioStatic): T | null => {
@@ -41,38 +40,47 @@ export const parseMangaDetails = async ($: CheerioStatic, mangaId: string) => {
 
     const groups = book.groups ?? []
     for (const group of groups) {
-        if (group.kind === 'author' && group.tags?.length > 0) {
-            author = group.tags.map((t: any) => t.name).join(', ')
+        const groupName = (group.label ?? group.kind ?? '').toLowerCase()
+        const groupTags = group.tags ?? []
+
+        if (groupName.includes('author') && groupTags.length > 0) {
+            author = groupTags.map((t: any) => t.name).join(', ')
         }
-        if (group.kind === 'artist' && group.tags?.length > 0) {
-            artist = group.tags.map((t: any) => t.name).join(', ')
+        if (groupName.includes('artist') && groupTags.length > 0) {
+            artist = groupTags.map((t: any) => t.name).join(', ')
         }
-        if (group.kind === 'content' || group.kind === 'tag' || group.kind === 'category') {
-            for (const tag of group.tags ?? []) {
-                const id = tag.id?.toString() ?? (await getTagId(tag.name))
-                if (!id || !tag.name) continue
-                arrayTags.push({ id: id, label: decodeHTMLEntity(tag.name) })
-            }
+        if (groupName.includes('publisher') && groupTags.length > 0) {
+            const pubName = groupTags.map((t: any) => t.name).join(', ')
+            author = author ? `${author}, ${pubName}` : pubName
+        }
+
+        for (const tag of groupTags) {
+            const id = tag.id?.toString() ?? (await getTagId(tag.name))
+            if (!tag.name) continue
+            arrayTags.push({ id: id ?? tag.name, label: decodeHTMLEntity(tag.name) })
         }
     }
 
     for (const tag of book.tags ?? []) {
         const id = tag.id?.toString() ?? (await getTagId(tag.name))
-        if (!id || !tag.name) continue
-        if (!arrayTags.some(t => t.id === id)) {
-            arrayTags.push({ id: id, label: decodeHTMLEntity(tag.name) })
+        if (!tag.name) continue
+        if (!arrayTags.some(t => t.label === tag.name)) {
+            arrayTags.push({ id: id ?? tag.name, label: decodeHTMLEntity(tag.name) })
         }
     }
 
     const description = book.description || book.facts || ''
 
-    const tagSections: TagSection[] = [
-        App.createTagSection({
-            id: '0',
-            label: 'content',
-            tags: arrayTags.map(x => App.createTag(x))
-        })
-    ]
+    const tagSections: TagSection[] = []
+    if (arrayTags.length > 0) {
+        tagSections.push(
+            App.createTagSection({
+                id: '0',
+                label: 'Tags',
+                tags: arrayTags.map(x => App.createTag(x))
+            })
+        )
+    }
 
     return App.createSourceManga({
         id: mangaId,
@@ -196,18 +204,17 @@ export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResult
 }
 
 export const parseSearchTags = async (): Promise<TagSection[]> => {
-    return [
-        App.createTagSection({
-            id: 'tab-category',
-            label: 'CATEGORY',
-            tags: categories
-        }),
-        App.createTagSection({
-            id: 'tab-tag',
-            label: 'TAGS',
-            tags: tags
-        })
-    ]
+    const sections: TagSection[] = []
+    if (categories.length > 0) {
+        sections.push(
+            App.createTagSection({
+                id: 'tab-category',
+                label: 'CATEGORY',
+                tags: categories
+            })
+        )
+    }
+    return sections
 }
 
 export const parseViewMoreItems = ($: CheerioStatic, metadata: any): PagedResults => {
