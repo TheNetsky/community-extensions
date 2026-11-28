@@ -20,24 +20,28 @@ export const buildSearchUrl = async (
     const withIds: string[] = (query.includedTags ?? []).map(t => t.id)
     const withoutIds: string[] = (query.excludedTags ?? []).map(t => t.id)
 
-    const artistName = (query.parameters?.['artist'] ?? '').trim()
+    const rawArtist = query.parameters?.['artist']
+    const artistName = (Array.isArray(rawArtist) ? rawArtist[0] ?? '' : String(rawArtist ?? '')).trim()
+
     if (artistName) {
-        const artistReq = App.createRequest({
-            url: `${DOMAIN}/search/artists?q=${encodeURIComponent(artistName)}`,
-            method: 'GET',
-            headers: { 'Accept': 'application/json' }
-        })
-        const artistRes = await requestManager.schedule(artistReq, 1)
         try {
+            const artistReq = App.createRequest({
+                url: `${DOMAIN}/search/artists?q=${encodeURIComponent(artistName)}`,
+                method: 'GET',
+                headers: { 'Accept': 'application/json' }
+            })
+            const artistRes = await requestManager.schedule(artistReq, 1)
             const artists = JSON.parse(artistRes.data as string) as { id: number; name: string }[]
-            const match =
-                artists.find(a => a.name.toLowerCase() === artistName.toLowerCase()) ??
-                artists[0]
-            if (match) {
-                withIds.push(match.id.toString())
+            if (Array.isArray(artists) && artists.length > 0) {
+                const match =
+                    artists.find(a => a.name.toLowerCase() === artistName.toLowerCase()) ??
+                    artists[0]
+                if (match?.id) {
+                    withIds.push(match.id.toString())
+                }
             }
         } catch {
-            // Ignore parse errors if artist endpoint returns unexpected HTML
+            // Ignore errors if artist endpoint fails or returns HTML
         }
     }
 
