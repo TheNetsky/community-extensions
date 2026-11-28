@@ -214,20 +214,17 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
     }
 
     private async populateTags() {
-        const tagsRequest = App.createRequest({
-            url: `${DOMAIN}/search/tags`,
-            method: 'GET',
-            headers: { 'Accept': 'application/json' }
-        })
-        const tagsResponse = await this.requestManager.schedule(tagsRequest, 1)
+        try {
+            const catRequest = App.createRequest({
+                url: `${DOMAIN}/tags/category?page=1`,
+                method: 'GET'
+            })
+            const catResponse = await this.requestManager.schedule(catRequest, 1)
+            const $cat = this.cheerio.load(catResponse.data as string)
 
-        const catRequest = App.createRequest({
-            url: `${DOMAIN}/tags/category?page=1`,
-            method: 'GET'
-        })
-        const catResponse = await this.requestManager.schedule(catRequest, 1)
-        const $cat = this.cheerio.load(catResponse.data as string)
-
-        await populateTags(tagsResponse.data as string, $cat)
+            await populateTags('', $cat)
+        } catch {
+            // Fallback categories will be used if request fails
+        }
     }
 }
