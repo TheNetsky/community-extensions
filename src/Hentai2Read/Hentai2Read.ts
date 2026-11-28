@@ -38,7 +38,7 @@ import { populateTags } from './Hentai2ReadTags'
 export const DOMAIN = 'https://hentai2read.com'
 
 export const Hentai2ReadInfo: SourceInfo = {
-    version: '1.0.1',
+    version: '1.0.2',
     name: 'Hentai2Read',
     icon: 'icon.png',
     author: 'EmZedH',
