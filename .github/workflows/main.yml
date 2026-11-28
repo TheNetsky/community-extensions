@@ -1,12 +1,9 @@
 name: Bundle and Publish Sources
-on:
+on: 
   push:
     branches:
-      - hentai2read-website-overhaul
-  pull_request:
-    branches:
-      - hentai2read-website-overhaul
-  workflow_dispatch: # Allows manual triggering from any branch
+      - '**'
+      - '!main'
 jobs:
   build:
     name: Bundle and Publish Sources
