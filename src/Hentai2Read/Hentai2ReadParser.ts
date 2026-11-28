@@ -4,7 +4,6 @@ import {
     PagedResults,
     PartialSourceManga,
     SearchField,
-    SearchFieldType,
     Tag,
     TagSection
 } from '@paperback/types'
@@ -167,16 +166,14 @@ export const parseHomePageSectionMangas = ($: CheerioStatic): PartialSourceManga
 
 export const parseSearchFields = (): SearchField[] => {
     return [
-        App.createSearchField({
+        App.createInputField({
             id: 'artist',
             name: 'Artist',
-            type: SearchFieldType.text,
-            value: ''
+            placeholder: 'Konomi'
         }),
-        App.createSearchField({
+        App.createDropdownField({
             id: 'type',
             name: 'Types',
-            type: SearchFieldType.dropdown,
             options: [
                 App.createSourceOption({ id: '', value: 'All' }),
                 App.createSourceOption({ id: 'doujinshi', value: 'Doujinshi' }),
@@ -185,10 +182,9 @@ export const parseSearchFields = (): SearchField[] => {
             ],
             value: ''
         }),
-        App.createSearchField({
+        App.createDropdownField({
             id: 'status',
             name: 'Status',
-            type: SearchFieldType.dropdown,
             options: [
                 App.createSourceOption({ id: '', value: 'All' }),
                 App.createSourceOption({ id: 'ongoing', value: 'Ongoing' }),
@@ -196,10 +192,9 @@ export const parseSearchFields = (): SearchField[] => {
             ],
             value: ''
         }),
-        App.createSearchField({
+        App.createDropdownField({
             id: 'sort',
             name: 'Sort',
-            type: SearchFieldType.dropdown,
             options: [
                 App.createSourceOption({ id: 'newest', value: 'Newest' }),
                 App.createSourceOption({ id: 'most-viewed', value: 'Most Viewed' }),
