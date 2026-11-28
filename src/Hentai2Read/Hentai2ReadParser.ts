@@ -8,37 +8,58 @@ import {
     TagSection
 } from '@paperback/types'
 import {
-    decodeHTMLEntity,
-    isLastPage,
-    parseDate
+    decodeHTMLEntity
 } from './Hentai2ReadHelper'
 import {
     categories,
-    getTagId,
-    tags,
-    populateTags
+    tags
 } from './Hentai2ReadTags'
 
 export let nextSearchPageUrl = ''
 
+const parseInertiaProps = <T>($: CheerioStatic): T | null => {
+    try {
+        const scriptContent = $('script[data-page="app"]').html()
+        if (!scriptContent) return null
+        const parsed = JSON.parse(scriptContent)
+        return parsed.props as T
+    } catch (e) {
+        return null
+    }
+}
 
 export const parseMangaDetails = async ($: CheerioStatic, mangaId: string) => {
+    const props = parseInertiaProps<any>($)
+    const book = props?.book ?? {}
 
-    const mangaDetails = $('ul.list-simple-mini')
-    const titles = [decodeHTMLEntity($('.block-header.bg-black.bh-xs > h3.block-title > a').first().text().trim())]
-    const image = $('#js-linkNext > picture > img').attr('src') ?? ''
-    const status = $('li:contains(Status) > a', mangaDetails).text().trim()
-    const author = $('li:contains(Author) > a', mangaDetails).text().trim()
-    const artist = $('li:contains(Artist) > a', mangaDetails).text().trim()
-    const description = $('li:contains(Storyline) > p', mangaDetails).text().trim()
-
+    const titles = [decodeHTMLEntity(book.title ?? '')]
+    const image = book.cover ?? ''
+    const status = book.status?.label ?? ''
+    
+    let author = ''
+    let artist = ''
     const arrayTags: Tag[] = []
-    for (const tag of $('div.col-xs-12.col-sm-7 > ul > li:nth-child(n+11):nth-child(-n+12) > a').toArray()) {
-        const label = $(tag).text().trim()
-        const id = await getTagId($, label)
-        if (!id || !label) continue
-        arrayTags.push({ id: id, label: label })
+
+    const groups = book.groups ?? []
+    for (const group of groups) {
+        if (group.kind === 'author' && group.tags?.length > 0) {
+            author = group.tags.map((t: any) => t.name).join(', ')
+        }
+        if (group.kind === 'artist' && group.tags?.length > 0) {
+            artist = group.tags.map((t: any) => t.name).join(', ')
+        }
+        if (group.kind === 'content' || group.kind === 'tag') {
+            for (const tag of group.tags ?? []) {
+                arrayTags.push({ id: tag.name, label: tag.name })
+            }
+        }
     }
+
+    for (const tag of book.tags ?? []) {
+        arrayTags.push({ id: tag.name, label: tag.name })
+    }
+
+    const description = book.description || book.facts || ''
 
     const tagSections: TagSection[] = [App.createTagSection({ id: '0', label: 'content', tags: arrayTags.map(x => App.createTag(x)) })]
     return App.createSourceManga({
@@ -56,56 +77,42 @@ export const parseMangaDetails = async ($: CheerioStatic, mangaId: string) => {
 }
 
 export const parseChapters = ($: CheerioStatic, mangaId: string): Chapter[] => {
+    const props = parseInertiaProps<any>($)
+    const rawChapters = props?.chapters ?? []
+    const bookTitle = props?.book?.title ?? ''
 
     const chapters: Chapter[] = []
-    for (const chapter of $('ul.nav-chapters > li > div.media > a').toArray()) {
+    for (const ch of rawChapters) {
+        const chapterId = ch.url?.replace(/^\//, '') ?? ''
+        const title = ch.title && ch.title !== bookTitle ? ch.title : `Chapter ${ch.number}`
+        const chapNum = parseFloat(ch.number) || 0
+        const langCode = '🇬🇧'
+        const date = ch.date ? new Date(ch.date) : new Date()
 
-        const chapterId = $(chapter).attr('href')?.replace('https://hentai2read.com/', '')?.trim() ?? ''
-        const titleRaw = $(chapter).text().trim()
-        const title = titleRaw.substring(0, titleRaw.indexOf('uploaded')).trim()
-        const language = $('div.col-xs-12.col-md-8 > div.block-content.row.bg-white.bc-xs > div.col-xs-12.col-sm-7 > ul > li:nth-child(14) > a').text().trim()
-        let langCode = ''
-        if (language == 'English') {
-            langCode = '🇬🇧'
-        }
-
-        const parts = chapterId.split('/')
-        const chapNum = Number(parts[parts.length - 2])
-
-        const regex = /about (.*?) ago/g
-        const match = regex.exec(titleRaw.substring(titleRaw.indexOf('uploaded')).trim())
-        let dateString = ''
-        if (match && match.length > 1) {
-            dateString = match[1]?.trim() ?? ''
-        }
-
-        const date = parseDate(dateString)
         chapters.push(
             App.createChapter({
                 id: chapterId,
                 chapNum: chapNum,
                 name: decodeHTMLEntity(title),
                 time: date,
-                langCode: langCode
+                langCode: langCode,
+                locked: ch.isMembers ?? false
             })
         )
-
     }
     return chapters
 }
 
 export const parseChapterDetails = ($: CheerioStatic, mangaId: string, chapterId: string): ChapterDetails => {
-    const regex = /'images' : \[(.*?)\]/
-    let imageUrls: string[] = []
-    const match = regex.exec($.html())
-    if (match && match[1]) {
+    const props = parseInertiaProps<any>($)
+    let imageUrls: string[] = props?.images ?? []
 
-        const imagesList = match[1].replace(/\\/g, '')
-
-        imageUrls = JSON.parse('[' + imagesList + ']') as string[]
-
-        imageUrls = imageUrls.map((imageUrl: string) => 'https://static.hentaicdn.com/hentai/' + imageUrl)
-    }
+    imageUrls = imageUrls.map((imageUrl: string) => {
+        if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
+            return imageUrl
+        }
+        return 'https://static.hentaicdn.com/hentai/' + imageUrl
+    })
 
     return App.createChapterDetails(
         {
@@ -117,14 +124,19 @@ export const parseChapterDetails = ($: CheerioStatic, mangaId: string, chapterId
 }
 
 export const parseHomePageSectionMangas = ($: CheerioStatic): PartialSourceManga[] => {
+    const props = parseInertiaProps<any>($)
+    const paginated = props?.books ?? props?.data ?? props ?? {}
+    const data = paginated.data ?? []
 
     const section_Array: PartialSourceManga[] = []
-    for (const manga of $('.col-xs-6.col-sm-4.col-md-3.col-xl-2', '.row.book-grid').toArray()) {
-        const image = $('div > div > picture > img', manga).attr('src') ?? ''
-        const title = $('div > div > a.title > span', manga).text().trim() ?? ''
-        const id = $('div > div > a.title', manga).attr('href')?.replace('https://hentai2read.com/', '')?.replace('/', '')?.trim() ?? ''
+    for (const manga of data) {
+        if (manga.kind === 'video') continue
+        const image = manga.cover ?? ''
+        const title = manga.title ?? ''
+        const id = manga.url?.replace(/^\//, '')?.replace(/\/$/, '') ?? ''
 
         if (!id || !title) continue
+        section_Array.path = id
         section_Array.push(App.createPartialSourceManga({
             image: image,
             title: decodeHTMLEntity(title),
@@ -146,11 +158,16 @@ export const parseSearchFields = (): SearchField[] => {
 
 export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResults => {
     const page: number = metadata?.page ?? 1
+    const props = parseInertiaProps<any>($)
+    const paginated = props?.books ?? {}
+    const data = paginated.data ?? []
+
     const mangas: PartialSourceManga[] = []
-    for (const manga of $('.col-xs-6.col-sm-4.col-md-3.col-xl-2', '.row.book-grid').toArray()) {
-        const image = $('div > div > picture > img', manga).attr('src') ?? ''
-        const title = $('div > div > a.title > span', manga).text().trim() ?? ''
-        const id = $('div > div > a.title', manga).attr('href')?.replace('https://hentai2read.com/', '')?.replace('/', '')?.trim() ?? ''
+    for (const manga of data) {
+        if (manga.kind === 'video') continue
+        const image = manga.cover ?? ''
+        const title = manga.title ?? ''
+        const id = manga.url?.replace(/^\//, '')?.replace(/\/$/, '') ?? ''
 
         if (!id || !title) continue
         mangas.push(App.createPartialSourceManga({
@@ -160,9 +177,12 @@ export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResult
         }))
     }
 
-    nextSearchPageUrl = $('#js-linkNext').attr('href') ?? ''
+    const currentPage = paginated.page ?? page
+    const lastPage = paginated.last_page ?? paginated.lastPage ?? currentPage
 
-    metadata = !isLastPage($) ? { page: page + 1 } : undefined
+    const hasNext = currentPage < lastPage
+    metadata = hasNext ? { page: currentPage + 1 } : undefined
+
     return App.createPagedResults({
         results: mangas,
         metadata
@@ -170,43 +190,20 @@ export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResult
 }
 
 export const parseSearchTags = async ($: CheerioStatic): Promise<TagSection[]> => {
-
-    await populateTags($)
-
-    return [App.createTagSection({
-        id: 'tab-category',
-        label: 'CATEGORY',
-        tags: categories
-    }
-    ), App.createTagSection({
-        id: 'tab-tag',
-        label: 'TAGS',
-        tags: tags
-    }
-    )]
+    return [
+        App.createTagSection({
+            id: 'tab-category',
+            label: 'CATEGORY',
+            tags: categories
+        }),
+        App.createTagSection({
+            id: 'tab-tag',
+            label: 'TAGS',
+            tags: tags
+        })
+    ]
 }
 
 export const parseViewMoreItems = ($: CheerioStatic, metadata: any): PagedResults => {
-    const page: number = metadata?.page ?? 1
-    const mangas: PartialSourceManga[] = []
-
-    for (const manga of $('.col-xs-6.col-sm-4.col-md-3.col-xl-2', '.row.book-grid').toArray()) {
-        const image = $('div > div > picture > img', manga).attr('src') ?? ''
-        const title = $('div > div > a.title > span', manga).text().trim() ?? ''
-        const id = $('div > div > a.title', manga).attr('href')?.replace('https://hentai2read.com/', '')?.replace('/', '')?.trim() ?? ''
-
-        if (!id || !title) continue
-        mangas.push(App.createPartialSourceManga({
-            image: image,
-            title: decodeHTMLEntity(title),
-            mangaId: id
-        }))
-
-
-    }
-    metadata = !isLastPage($) ? { page: page + 1 } : undefined
-    return App.createPagedResults({
-        results: mangas,
-        metadata
-    })
+    return parseSearchResults($, metadata)
 }
