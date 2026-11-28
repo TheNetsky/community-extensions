@@ -123,4 +123,95 @@ export const parseChapters = ($: CheerioStatic, mangaId: string): Chapter[] => {
     return chapters
 }
 
-export const parseChapterDetails = ($: Che
+export const parseChapterDetails = ($: CheerioStatic, mangaId: string, chapterId: string): ChapterDetails => {
+    const props = parseInertiaProps<any>($)
+    let imageUrls: string[] = Array.isArray(props?.images) ? props.images : []
+
+    imageUrls = imageUrls.map((imageUrl: string) => {
+        if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
+            return imageUrl
+        }
+        return 'https://static.hentaicdn.com/hentai/' + imageUrl
+    })
+
+    return App.createChapterDetails({
+        id: chapterId,
+        mangaId: mangaId,
+        pages: imageUrls
+    })
+}
+
+export const parseHomePageSectionMangas = ($: CheerioStatic): PartialSourceManga[] => {
+    const props = parseInertiaProps<any>($)
+    const paginated = props?.books ?? props?.data ?? props ?? {}
+    const data = Array.isArray(paginated.data) ? paginated.data : []
+
+    const section_Array: PartialSourceManga[] = []
+    for (const manga of data) {
+        if (manga.type === 'video' || manga.kind === 'video') continue
+        const image = manga.cover ?? ''
+        const title = manga.title ?? ''
+        const id = manga.url?.replace(/^\//, '')?.replace(/\/$/, '') ?? ''
+
+        if (!id || !title) continue
+        section_Array.push(App.createPartialSourceManga({
+            image: image,
+            title: decodeHTMLEntity(title),
+            mangaId: id
+        }))
+    }
+
+    return section_Array
+}
+
+export const parseSearchFields = (): SearchField[] => {
+    return [
+        App.createInputField({
+            id: 'artist',
+            name: 'Artist',
+            placeholder: 'Konomi',
+            value: ''
+        })
+    ]
+}
+
+export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResults => {
+    const page: number = metadata?.page ?? 1
+    const props = parseInertiaProps<any>($)
+    const paginated = props?.books ?? {}
+    const data = Array.isArray(paginated.data) ? paginated.data : []
+
+    const mangas: PartialSourceManga[] = []
+    for (const manga of data) {
+        if (manga.type === 'video' || manga.kind === 'video') continue
+        const image = manga.cover ?? ''
+        const title = manga.title ?? ''
+        const id = manga.url?.replace(/^\//, '')?.replace(/\/$/, '') ?? ''
+
+        if (!id || !title) continue
+        mangas.push(App.createPartialSourceManga({
+            image: image,
+            title: decodeHTMLEntity(title),
+            mangaId: id
+        }))
+    }
+
+    const currentPage = Number(paginated.page ?? page) || page
+    const lastPage = Number(paginated.last_page ?? paginated.lastPage ?? currentPage) || currentPage
+
+    const hasNext = currentPage < lastPage
+    const nextMetadata = hasNext ? { page: currentPage + 1 } : undefined
+
+    return App.createPagedResults({
+        results: mangas,
+        metadata: nextMetadata
+    })
+}
+
+export const parseSearchTags = async (): Promise<TagSection[]> => {
+    return []
+}
+
+export const parseViewMoreItems = ($: CheerioStatic, metadata: any): PagedResults => {
+    return parseSearchResults($, metadata)
+}
