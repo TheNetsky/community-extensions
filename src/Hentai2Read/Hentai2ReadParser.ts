@@ -4,6 +4,7 @@ import {
     PagedResults,
     PartialSourceManga,
     SearchField,
+    SearchFieldType,
     Tag,
     TagSection
 } from '@paperback/types'
@@ -169,13 +170,13 @@ export const parseSearchFields = (): SearchField[] => {
         App.createSearchField({
             id: 'artist',
             name: 'Artist',
-            type: 'text',
+            type: SearchFieldType.text,
             value: ''
         }),
         App.createSearchField({
             id: 'type',
             name: 'Types',
-            type: 'dropdown',
+            type: SearchFieldType.dropdown,
             options: [
                 App.createSourceOption({ id: '', value: 'All' }),
                 App.createSourceOption({ id: 'doujinshi', value: 'Doujinshi' }),
@@ -187,7 +188,7 @@ export const parseSearchFields = (): SearchField[] => {
         App.createSearchField({
             id: 'status',
             name: 'Status',
-            type: 'dropdown',
+            type: SearchFieldType.dropdown,
             options: [
                 App.createSourceOption({ id: '', value: 'All' }),
                 App.createSourceOption({ id: 'ongoing', value: 'Ongoing' }),
@@ -198,7 +199,7 @@ export const parseSearchFields = (): SearchField[] => {
         App.createSearchField({
             id: 'sort',
             name: 'Sort',
-            type: 'dropdown',
+            type: SearchFieldType.dropdown,
             options: [
                 App.createSourceOption({ id: 'newest', value: 'Newest' }),
                 App.createSourceOption({ id: 'most-viewed', value: 'Most Viewed' }),
