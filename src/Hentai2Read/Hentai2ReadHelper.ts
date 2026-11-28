@@ -3,7 +3,7 @@ import { DOMAIN } from './Hentai2Read'
 import entities = require('entities')
 
 export const decodeHTMLEntity = (str: string): string => {
-    return entities.decodeHTML(str)
+    return entities.decodeHTML(str ?? '')
 }
 
 export const buildSearchUrl = async (
@@ -12,16 +12,36 @@ export const buildSearchUrl = async (
     page: number
 ): Promise<string> => {
     const params: string[] = []
-    const q = (query.title ?? '').trim()
+    const q = typeof query?.title === 'string' ? query.title.trim() : ''
     if (q) {
         params.push(`q=${encodeURIComponent(q)}`)
     }
 
-    const withIds: string[] = (query.includedTags ?? []).map(t => t.id)
-    const withoutIds: string[] = (query.excludedTags ?? []).map(t => t.id)
+    const withIds: string[] = []
+    if (Array.isArray(query?.includedTags)) {
+        for (const t of query.includedTags) {
+            if (t?.id) withIds.push(String(t.id))
+        }
+    }
 
-    const rawArtist = query.parameters?.['artist']
-    const artistName = (Array.isArray(rawArtist) ? rawArtist[0] ?? '' : String(rawArtist ?? '')).trim()
+    const withoutIds: string[] = []
+    if (Array.isArray(query?.excludedTags)) {
+        for (const t of query.excludedTags) {
+            if (t?.id) withoutIds.push(String(t.id))
+        }
+    }
+
+    let artistName = ''
+    try {
+        const rawArtist = query?.parameters ? query.parameters['artist'] : undefined
+        if (Array.isArray(rawArtist)) {
+            artistName = String(rawArtist[0] ?? '').trim()
+        } else if (typeof rawArtist === 'string') {
+            artistName = rawArtist.trim()
+        }
+    } catch {
+        artistName = ''
+    }
 
     if (artistName) {
         try {
@@ -31,17 +51,17 @@ export const buildSearchUrl = async (
                 headers: { 'Accept': 'application/json' }
             })
             const artistRes = await requestManager.schedule(artistReq, 1)
-            const artists = JSON.parse(artistRes.data as string) as { id: number; name: string }[]
+            const artists = JSON.parse((artistRes.data as string) ?? '[]')
             if (Array.isArray(artists) && artists.length > 0) {
                 const match =
-                    artists.find(a => a.name.toLowerCase() === artistName.toLowerCase()) ??
+                    artists.find((a: any) => String(a?.name ?? '').toLowerCase() === artistName.toLowerCase()) ??
                     artists[0]
                 if (match?.id) {
-                    withIds.push(match.id.toString())
+                    withIds.push(String(match.id))
                 }
             }
         } catch {
-            // Ignore errors if artist endpoint fails or returns HTML
+            // Ignore artist autocomplete failure
         }
     }
 
@@ -51,7 +71,12 @@ export const buildSearchUrl = async (
     if (withoutIds.length > 0) {
         params.push(`without=${withoutIds.join(',')}`)
     }
-    params.push(`page=${page}`)
 
+    // If no search query, tags, or artist filter is provided, browse newest instead of hitting /search with empty params
+    if (params.length === 0) {
+        return `${DOMAIN}/browse/newest/page-${page}`
+    }
+
+    params.push(`page=${page}`)
     return `${DOMAIN}/search?${params.join('&')}`
 }
