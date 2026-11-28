@@ -176,10 +176,10 @@ export const parseSearchFields = (): SearchField[] => {
             id: 'type',
             name: 'Types',
             options: [
-                App.createSourceOption({ id: '', value: 'All' }),
-                App.createSourceOption({ id: 'doujinshi', value: 'Doujinshi' }),
-                App.createSourceOption({ id: 'manga', value: 'Manga' }),
-                App.createSourceOption({ id: 'imageset', value: 'Image Set' })
+                { id: '', value: 'All' },
+                { id: 'doujinshi', value: 'Doujinshi' },
+                { id: 'manga', value: 'Manga' },
+                { id: 'imageset', value: 'Image Set' }
             ],
             value: ''
         }),
@@ -187,9 +187,9 @@ export const parseSearchFields = (): SearchField[] => {
             id: 'status',
             name: 'Status',
             options: [
-                App.createSourceOption({ id: '', value: 'All' }),
-                App.createSourceOption({ id: 'ongoing', value: 'Ongoing' }),
-                App.createSourceOption({ id: 'completed', value: 'Completed' })
+                { id: '', value: 'All' },
+                { id: 'ongoing', value: 'Ongoing' },
+                { id: 'completed', value: 'Completed' }
             ],
             value: ''
         }),
@@ -197,15 +197,16 @@ export const parseSearchFields = (): SearchField[] => {
             id: 'sort',
             name: 'Sort',
             options: [
-                App.createSourceOption({ id: 'newest', value: 'Newest' }),
-                App.createSourceOption({ id: 'most-viewed', value: 'Most Viewed' }),
-                App.createSourceOption({ id: 'trending', value: 'Trending' }),
-                App.createSourceOption({ id: 'top-rated', value: 'Top Rated' })
+                { id: 'newest', value: 'Newest' },
+                { id: 'most-viewed', value: 'Most Viewed' },
+                { id: 'trending', value: 'Trending' },
+                { id: 'top-rated', value: 'Top Rated' }
             ],
             value: 'newest'
         })
     ]
 }
+
 
 
 export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResults => {
