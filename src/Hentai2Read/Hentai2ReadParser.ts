@@ -11,7 +11,6 @@ import {
     decodeHTMLEntity
 } from './Hentai2ReadHelper'
 import {
-    categories,
     getTagId
 } from './Hentai2ReadTags'
 
@@ -167,7 +166,43 @@ export const parseHomePageSectionMangas = ($: CheerioStatic): PartialSourceManga
 
 export const parseSearchFields = (): SearchField[] => {
     return [
-        App.createSearchField({ id: 'artist', name: 'Artist', placeholder: 'Konomi' })
+        App.createSearchField({
+            id: 'artist',
+            name: 'Artist',
+            placeholder: 'Konomi'
+        }),
+        App.createSearchField({
+            id: 'type',
+            name: 'Types',
+            type: 'dropdown',
+            options: [
+                { id: '', value: 'All' },
+                { id: 'doujinshi', value: 'Doujinshi' },
+                { id: 'manga', value: 'Manga' },
+                { id: 'imageset', value: 'Image Set' }
+            ]
+        }),
+        App.createSearchField({
+            id: 'status',
+            name: 'Status',
+            type: 'dropdown',
+            options: [
+                { id: '', value: 'All' },
+                { id: 'ongoing', value: 'Ongoing' },
+                { id: 'completed', value: 'Completed' }
+            ]
+        }),
+        App.createSearchField({
+            id: 'sort',
+            name: 'Sort',
+            type: 'dropdown',
+            options: [
+                { id: 'newest', value: 'Newest' },
+                { id: 'most-viewed', value: 'Most Viewed' },
+                { id: 'trending', value: 'Trending' },
+                { id: 'top-rated', value: 'Top Rated' }
+            ]
+        })
     ]
 }
 
@@ -205,17 +240,7 @@ export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResult
 }
 
 export const parseSearchTags = async (): Promise<TagSection[]> => {
-    if (!Array.isArray(categories) || categories.length === 0) {
-        return []
-    }
-
-    return [
-        App.createTagSection({
-            id: 'tab-category',
-            label: 'CATEGORY',
-            tags: categories.map(c => App.createTag({ id: c.id, label: c.label }))
-        })
-    ]
+    return []
 }
 
 export const parseViewMoreItems = ($: CheerioStatic, metadata: any): PagedResults => {
