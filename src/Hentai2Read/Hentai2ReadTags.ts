@@ -4,45 +4,46 @@ import { decodeHTMLEntity } from './Hentai2ReadHelper'
 export let categories: Tag[] = []
 export let tags: Tag[] = []
 
-// the doijin tags weren't set up here since it's long and caused the search page to crash the entire app on iphone
-
-export const getTagId = async ($: CheerioStatic, label: string): Promise<string | null> => {
-
-    await populateTags($)
-
+export const getTagId = async (label: string): Promise<string | null> => {
     const category = categories.find(tag => tag.label === label)
-    if (category) {
-        return category.id
-    }
+    if (category) return category.id
+
     const tag = tags.find(tagVar => tagVar.label === label)
-    if (tag) {
-        return tag.id
-    }
+    if (tag) return tag.id
+
     return null
 }
 
-const getTags = async ($: CheerioStatic, tagSelector: string): Promise<Tag[]> => {
-    const tags: Tag[] = []
-    for (const tagElement of $('div.col-xs-4.col-sm-3.tag-blocks', tagSelector).toArray()) {
-        const label = $('a > div', tagElement).text().trim()
-        const id = $('input', tagElement).first().attr('value')?.trim()
-
-        tags.push(
-            App.createTag(
-                {
-                    id: id ?? '',
-                    label: decodeHTMLEntity(label)
-                }
-            )
-        )
-    }
-    return tags
-}
-
-export const populateTags = async ($: CheerioStatic) => {
-    if (categories.length != 0 && tags.length != 0) {
+export const populateTags = async (tagsJsonRaw: string, $categoryPage: CheerioStatic) => {
+    if (categories.length !== 0 && tags.length !== 0) {
         return
     }
-    categories = await getTags($, '#tab-category')
-    tags = await getTags($, '#tab-tag')
+
+    try {
+        const rawTags = JSON.parse(tagsJsonRaw) as { id: number; name: string }[]
+        tags = rawTags.map(t =>
+            App.createTag({
+                id: t.id.toString(),
+                label: decodeHTMLEntity(t.name)
+            })
+        )
+    } catch {
+        tags = []
+    }
+
+    try {
+        const scriptContent = $categoryPage('script[data-page="app"]').html()
+        if (scriptContent) {
+            const parsed = JSON.parse(scriptContent)
+            const catData = parsed?.props?.tags?.data ?? []
+            categories = catData.map((c: { id: number; name: string }) =>
+                App.createTag({
+                    id: c.id.toString(),
+                    label: decodeHTMLEntity(c.name)
+                })
+            )
+        }
+    } catch {
+        categories = []
+    }
 }
