@@ -12,10 +12,9 @@ import {
 } from './Hentai2ReadHelper'
 import {
     categories,
+    getTagId,
     tags
 } from './Hentai2ReadTags'
-
-export let nextSearchPageUrl = ''
 
 const parseInertiaProps = <T>($: CheerioStatic): T | null => {
     try {
@@ -23,7 +22,7 @@ const parseInertiaProps = <T>($: CheerioStatic): T | null => {
         if (!scriptContent) return null
         const parsed = JSON.parse(scriptContent)
         return parsed.props as T
-    } catch (e) {
+    } catch {
         return null
     }
 }
@@ -35,7 +34,7 @@ export const parseMangaDetails = async ($: CheerioStatic, mangaId: string) => {
     const titles = [decodeHTMLEntity(book.title ?? '')]
     const image = book.cover ?? ''
     const status = book.status?.label ?? ''
-    
+
     let author = ''
     let artist = ''
     const arrayTags: Tag[] = []
@@ -48,20 +47,33 @@ export const parseMangaDetails = async ($: CheerioStatic, mangaId: string) => {
         if (group.kind === 'artist' && group.tags?.length > 0) {
             artist = group.tags.map((t: any) => t.name).join(', ')
         }
-        if (group.kind === 'content' || group.kind === 'tag') {
+        if (group.kind === 'content' || group.kind === 'tag' || group.kind === 'category') {
             for (const tag of group.tags ?? []) {
-                arrayTags.push({ id: tag.name, label: tag.name })
+                const id = tag.id?.toString() ?? (await getTagId(tag.name))
+                if (!id || !tag.name) continue
+                arrayTags.push({ id: id, label: decodeHTMLEntity(tag.name) })
             }
         }
     }
 
     for (const tag of book.tags ?? []) {
-        arrayTags.push({ id: tag.name, label: tag.name })
+        const id = tag.id?.toString() ?? (await getTagId(tag.name))
+        if (!id || !tag.name) continue
+        if (!arrayTags.some(t => t.id === id)) {
+            arrayTags.push({ id: id, label: decodeHTMLEntity(tag.name) })
+        }
     }
 
     const description = book.description || book.facts || ''
 
-    const tagSections: TagSection[] = [App.createTagSection({ id: '0', label: 'content', tags: arrayTags.map(x => App.createTag(x)) })]
+    const tagSections: TagSection[] = [
+        App.createTagSection({
+            id: '0',
+            label: 'content',
+            tags: arrayTags.map(x => App.createTag(x))
+        })
+    ]
+
     return App.createSourceManga({
         id: mangaId,
         mangaInfo: App.createMangaInfo({
@@ -114,13 +126,11 @@ export const parseChapterDetails = ($: CheerioStatic, mangaId: string, chapterId
         return 'https://static.hentaicdn.com/hentai/' + imageUrl
     })
 
-    return App.createChapterDetails(
-        {
-            id: chapterId,
-            mangaId: mangaId,
-            pages: imageUrls
-        }
-    )
+    return App.createChapterDetails({
+        id: chapterId,
+        mangaId: mangaId,
+        pages: imageUrls
+    })
 }
 
 export const parseHomePageSectionMangas = ($: CheerioStatic): PartialSourceManga[] => {
@@ -130,13 +140,12 @@ export const parseHomePageSectionMangas = ($: CheerioStatic): PartialSourceManga
 
     const section_Array: PartialSourceManga[] = []
     for (const manga of data) {
-        if (manga.kind === 'video') continue
+        if (manga.type === 'video' || manga.kind === 'video') continue
         const image = manga.cover ?? ''
         const title = manga.title ?? ''
         const id = manga.url?.replace(/^\//, '')?.replace(/\/$/, '') ?? ''
 
         if (!id || !title) continue
-        section_Array.path = id
         section_Array.push(App.createPartialSourceManga({
             image: image,
             title: decodeHTMLEntity(title),
@@ -148,12 +157,9 @@ export const parseHomePageSectionMangas = ($: CheerioStatic): PartialSourceManga
 }
 
 export const parseSearchFields = (): SearchField[] => {
-    const searchFields: SearchField[] = [
-        App.createSearchField({ id: 'artist', name: 'Artist', placeholder: 'Konomi' }),
-        App.createSearchField({ id: 'character', name: 'Character', placeholder: 'Tifa' }),
-        App.createSearchField({ id: 'release-year', name: 'Release Year', placeholder: '2010' })
+    return [
+        App.createSearchField({ id: 'artist', name: 'Artist', placeholder: 'Konomi' })
     ]
-    return searchFields
 }
 
 export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResults => {
@@ -164,7 +170,7 @@ export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResult
 
     const mangas: PartialSourceManga[] = []
     for (const manga of data) {
-        if (manga.kind === 'video') continue
+        if (manga.type === 'video' || manga.kind === 'video') continue
         const image = manga.cover ?? ''
         const title = manga.title ?? ''
         const id = manga.url?.replace(/^\//, '')?.replace(/\/$/, '') ?? ''
@@ -189,7 +195,7 @@ export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResult
     })
 }
 
-export const parseSearchTags = async ($: CheerioStatic): Promise<TagSection[]> => {
+export const parseSearchTags = async (): Promise<TagSection[]> => {
     return [
         App.createTagSection({
             id: 'tab-category',
