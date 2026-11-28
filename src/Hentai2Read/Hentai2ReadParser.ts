@@ -38,10 +38,10 @@ export const parseMangaDetails = async ($: CheerioStatic, mangaId: string) => {
     let artist = ''
     const arrayTags: Tag[] = []
 
-    const groups = book.groups ?? []
+    const groups = Array.isArray(book.groups) ? book.groups : []
     for (const group of groups) {
-        const groupName = (group.label ?? group.kind ?? '').toLowerCase()
-        const groupTags = group.tags ?? []
+        const groupName = String(group.label ?? group.kind ?? '').toLowerCase()
+        const groupTags = Array.isArray(group.tags) ? group.tags : []
 
         if (groupName.includes('author') && groupTags.length > 0) {
             author = groupTags.map((t: any) => t.name).join(', ')
@@ -61,7 +61,8 @@ export const parseMangaDetails = async ($: CheerioStatic, mangaId: string) => {
         }
     }
 
-    for (const tag of book.tags ?? []) {
+    const bookTags = Array.isArray(book.tags) ? book.tags : []
+    for (const tag of bookTags) {
         const id = tag.id?.toString() ?? (await getTagId(tag.name))
         if (!tag.name) continue
         if (!arrayTags.some(t => t.label === tag.name)) {
@@ -98,7 +99,7 @@ export const parseMangaDetails = async ($: CheerioStatic, mangaId: string) => {
 
 export const parseChapters = ($: CheerioStatic, mangaId: string): Chapter[] => {
     const props = parseInertiaProps<any>($)
-    const rawChapters = props?.chapters ?? []
+    const rawChapters = Array.isArray(props?.chapters) ? props.chapters : []
     const bookTitle = props?.book?.title ?? ''
 
     const chapters: Chapter[] = []
@@ -125,7 +126,7 @@ export const parseChapters = ($: CheerioStatic, mangaId: string): Chapter[] => {
 
 export const parseChapterDetails = ($: CheerioStatic, mangaId: string, chapterId: string): ChapterDetails => {
     const props = parseInertiaProps<any>($)
-    let imageUrls: string[] = props?.images ?? []
+    let imageUrls: string[] = Array.isArray(props?.images) ? props.images : []
 
     imageUrls = imageUrls.map((imageUrl: string) => {
         if (imageUrl.startsWith('http://') || imageUrl.startsWith('https://')) {
@@ -144,7 +145,7 @@ export const parseChapterDetails = ($: CheerioStatic, mangaId: string, chapterId
 export const parseHomePageSectionMangas = ($: CheerioStatic): PartialSourceManga[] => {
     const props = parseInertiaProps<any>($)
     const paginated = props?.books ?? props?.data ?? props ?? {}
-    const data = paginated.data ?? []
+    const data = Array.isArray(paginated.data) ? paginated.data : []
 
     const section_Array: PartialSourceManga[] = []
     for (const manga of data) {
@@ -174,7 +175,7 @@ export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResult
     const page: number = metadata?.page ?? 1
     const props = parseInertiaProps<any>($)
     const paginated = props?.books ?? {}
-    const data = paginated.data ?? []
+    const data = Array.isArray(paginated.data) ? paginated.data : []
 
     const mangas: PartialSourceManga[] = []
     for (const manga of data) {
@@ -191,30 +192,30 @@ export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResult
         }))
     }
 
-    const currentPage = paginated.page ?? page
-    const lastPage = paginated.last_page ?? paginated.lastPage ?? currentPage
+    const currentPage = Number(paginated.page ?? page) || page
+    const lastPage = Number(paginated.last_page ?? paginated.lastPage ?? currentPage) || currentPage
 
     const hasNext = currentPage < lastPage
-    metadata = hasNext ? { page: currentPage + 1 } : undefined
+    const nextMetadata = hasNext ? { page: currentPage + 1 } : undefined
 
     return App.createPagedResults({
         results: mangas,
-        metadata
+        metadata: nextMetadata
     })
 }
 
 export const parseSearchTags = async (): Promise<TagSection[]> => {
-    const sections: TagSection[] = []
-    if (categories.length > 0) {
-        sections.push(
-            App.createTagSection({
-                id: 'tab-category',
-                label: 'CATEGORY',
-                tags: categories
-            })
-        )
+    if (!Array.isArray(categories) || categories.length === 0) {
+        return []
     }
-    return sections
+
+    return [
+        App.createTagSection({
+            id: 'tab-category',
+            label: 'CATEGORY',
+            tags: categories.map(c => App.createTag({ id: c.id, label: c.label }))
+        })
+    ]
 }
 
 export const parseViewMoreItems = ($: CheerioStatic, metadata: any): PagedResults => {
