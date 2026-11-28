@@ -31,18 +31,21 @@ export const buildSearchUrl = async (
         }
     }
 
-    let artistName = ''
-    try {
-        const rawArtist = query?.parameters ? query.parameters['artist'] : undefined
-        if (Array.isArray(rawArtist)) {
-            artistName = String(rawArtist[0] ?? '').trim()
-        } else if (typeof rawArtist === 'string') {
-            artistName = rawArtist.trim()
+    const getParamValue = (key: string): string => {
+        try {
+            const raw = query?.parameters ? query.parameters[key] : undefined
+            if (Array.isArray(raw)) {
+                return String(raw[0] ?? '').trim()
+            } else if (typeof raw === 'string') {
+                return raw.trim()
+            }
+        } catch {
+            // ignore
         }
-    } catch {
-        artistName = ''
+        return ''
     }
 
+    const artistName = getParamValue('artist')
     if (artistName) {
         try {
             const artistReq = App.createRequest({
@@ -61,8 +64,18 @@ export const buildSearchUrl = async (
                 }
             }
         } catch {
-            // Ignore artist autocomplete failure
+            // Ignore autocomplete errors
         }
+    }
+
+    const typeVal = getParamValue('type')
+    if (typeVal) {
+        withIds.push(typeVal)
+    }
+
+    const statusVal = getParamValue('status')
+    if (statusVal) {
+        withIds.push(statusVal)
     }
 
     if (withIds.length > 0) {
@@ -72,9 +85,15 @@ export const buildSearchUrl = async (
         params.push(`without=${withoutIds.join(',')}`)
     }
 
-    // If no search query, tags, or artist filter is provided, browse newest instead of hitting /search with empty params
+    const sortVal = getParamValue('sort')
+
     if (params.length === 0) {
-        return `${DOMAIN}/browse/newest/page-${page}`
+        const sortPath = sortVal || 'newest'
+        return `${DOMAIN}/browse/${sortPath}/page-${page}`
+    }
+
+    if (sortVal) {
+        params.push(`sort=${encodeURIComponent(sortVal)}`)
     }
 
     params.push(`page=${page}`)
