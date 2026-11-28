@@ -169,7 +169,8 @@ export const parseSearchFields = (): SearchField[] => {
         App.createInputField({
             id: 'artist',
             name: 'Artist',
-            placeholder: 'Konomi'
+            placeholder: 'Konomi',
+            value: ''
         }),
         App.createDropdownField({
             id: 'type',
@@ -205,6 +206,7 @@ export const parseSearchFields = (): SearchField[] => {
         })
     ]
 }
+
 
 export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResults => {
     const page: number = metadata?.page ?? 1
