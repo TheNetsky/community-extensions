@@ -172,7 +172,7 @@ export const parseSearchFields = (): SearchField[] => {
             placeholder: 'Konomi',
             value: ''
         }),
-        App.createDropdownField({
+        App.createSelectField({
             id: 'type',
             name: 'Types',
             options: [
@@ -183,7 +183,7 @@ export const parseSearchFields = (): SearchField[] => {
             ],
             value: ''
         }),
-        App.createDropdownField({
+        App.createSelectField({
             id: 'status',
             name: 'Status',
             options: [
@@ -193,7 +193,7 @@ export const parseSearchFields = (): SearchField[] => {
             ],
             value: ''
         }),
-        App.createDropdownField({
+        App.createSelectField({
             id: 'sort',
             name: 'Sort',
             options: [
@@ -206,8 +206,6 @@ export const parseSearchFields = (): SearchField[] => {
         })
     ]
 }
-
-
 
 export const parseSearchResults = ($: CheerioStatic, metadata: any): PagedResults => {
     const page: number = metadata?.page ?? 1
