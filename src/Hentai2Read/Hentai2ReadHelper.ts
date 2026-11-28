@@ -31,21 +31,18 @@ export const buildSearchUrl = async (
         }
     }
 
-    const getParamValue = (key: string): string => {
-        try {
-            const raw = query?.parameters ? query.parameters[key] : undefined
-            if (Array.isArray(raw)) {
-                return String(raw[0] ?? '').trim()
-            } else if (typeof raw === 'string') {
-                return raw.trim()
-            }
-        } catch {
-            // ignore
+    let artistName = ''
+    try {
+        const rawArtist = query?.parameters ? query.parameters['artist'] : undefined
+        if (Array.isArray(rawArtist)) {
+            artistName = String(rawArtist[0] ?? '').trim()
+        } else if (typeof rawArtist === 'string') {
+            artistName = rawArtist.trim()
         }
-        return ''
+    } catch {
+        artistName = ''
     }
 
-    const artistName = getParamValue('artist')
     if (artistName) {
         try {
             const artistReq = App.createRequest({
@@ -68,16 +65,6 @@ export const buildSearchUrl = async (
         }
     }
 
-    const typeVal = getParamValue('type')
-    if (typeVal) {
-        withIds.push(typeVal)
-    }
-
-    const statusVal = getParamValue('status')
-    if (statusVal) {
-        withIds.push(statusVal)
-    }
-
     if (withIds.length > 0) {
         params.push(`with=${withIds.join(',')}`)
     }
@@ -85,15 +72,8 @@ export const buildSearchUrl = async (
         params.push(`without=${withoutIds.join(',')}`)
     }
 
-    const sortVal = getParamValue('sort')
-
     if (params.length === 0) {
-        const sortPath = sortVal || 'newest'
-        return `${DOMAIN}/browse/${sortPath}/page-${page}`
-    }
-
-    if (sortVal) {
-        params.push(`sort=${encodeURIComponent(sortVal)}`)
+        return `${DOMAIN}/browse/newest/page-${page}`
     }
 
     params.push(`page=${page}`)
