@@ -186,18 +186,25 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
     }
 
     async getSearchResults(query: SearchRequest, metadata: any): Promise<PagedResults> {
-        const page: number = metadata?.page ?? 1
-        const searchUrl = await buildSearchUrl(this.requestManager, query, page)
+        try {
+            const page: number = metadata?.page ?? 1
+            const searchUrl = await buildSearchUrl(this.requestManager, query, page)
 
-        const request = App.createRequest({
-            url: searchUrl,
-            method: 'GET'
-        })
+            const request = App.createRequest({
+                url: searchUrl,
+                method: 'GET'
+            })
 
-        const response = await this.requestManager.schedule(request, 1)
-        const $ = this.cheerio.load(response.data as string)
+            const response = await this.requestManager.schedule(request, 1)
+            const $ = this.cheerio.load((response.data as string) ?? '')
 
-        return parseSearchResults($, metadata)
+            return parseSearchResults($, metadata)
+        } catch {
+            return App.createPagedResults({
+                results: [],
+                metadata: undefined
+            })
+        }
     }
 
     async getSearchFields(): Promise<SearchField[]> {
@@ -220,11 +227,11 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
                 method: 'GET'
             })
             const catResponse = await this.requestManager.schedule(catRequest, 1)
-            const $cat = this.cheerio.load(catResponse.data as string)
+            const $cat = this.cheerio.load((catResponse.data as string) ?? '')
 
-            await populateTags('', $cat)
+            await populateTags($cat)
         } catch {
-            // Fallback categories will be used if request fails
+            await populateTags(null)
         }
     }
 }
