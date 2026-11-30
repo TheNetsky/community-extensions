@@ -1456,105 +1456,157 @@ var _Sources = (() => {
   // src/Hentai2Read/Hentai2ReadHelper.ts
   var entities = require_lib2();
   var decodeHTMLEntity = (str) => {
-    return entities.decodeHTML(str);
+    return entities.decodeHTML(str ?? "");
   };
-  var getFormBody = (query) => {
-    let formBody = "cmd_wpm_wgt_mng_sch_sbm=Search&txt_wpm_wgt_mng_sch_nme=&cmd_wpm_pag_mng_sch_sbm=&txt_wpm_pag_mng_sch_nme=" + (query.title ?? "") + "&txt_wpm_pag_mng_sch_ats=" + (query.parameters?.["artist"] ?? "") + "&txt_wpm_pag_mng_sch_chr=" + (query.parameters?.["character"] ?? "") + "&txt_wpm_pag_mng_sch_rls_yer=" + (query.parameters?.["release-year"] ?? "");
-    for (const tag of query.includedTags) {
-      formBody += "&chk_wpm_pag_mng_sch_mng_tag_inc[]=" + tag.id;
+  var buildSearchUrl = async (requestManager, query, page) => {
+    const params = [];
+    const q = typeof query?.title === "string" ? query.title.trim() : "";
+    if (q) {
+      params.push(`q=${encodeURIComponent(q)}`);
     }
-    for (const tag of query.excludedTags) {
-      formBody += "&chk_wpm_pag_mng_sch_mng_tag_exc[]" + tag.id;
-    }
-    return formBody;
-  };
-  var isLastPage = ($) => {
-    return $("i.fa.fa-angle-double-right").length == 0;
-  };
-  var parseDate = (dateString) => {
-    const match = dateString.match(/(\d+)(\w+)/);
-    const currentDate = /* @__PURE__ */ new Date();
-    if (match && match != null) {
-      const quantity = parseInt(match[1], 10);
-      const unit = match[2].toLowerCase();
-      if (unit === "second" || unit === "seconds") {
-        currentDate.setDate(currentDate.getSeconds() - quantity);
-      }
-      if (unit === "minute" || unit === "minutes") {
-        currentDate.setDate(currentDate.getMinutes() - quantity);
-      }
-      if (unit === "hour" || unit === "hours") {
-        currentDate.setDate(currentDate.getHours() - quantity);
-      } else if (unit === "day" || unit === "days") {
-        currentDate.setDate(currentDate.getDate() - quantity);
-      } else if (unit === "week" || unit === "weeks") {
-        currentDate.setDate(currentDate.getDate() - quantity * 7);
-      } else if (unit === "month" || unit === "months") {
-        currentDate.setMonth(currentDate.getMonth() - quantity);
-      } else if (unit === "year" || unit === "years") {
-        currentDate.setFullYear(currentDate.getFullYear() - quantity);
+    const withIds = [];
+    if (Array.isArray(query?.includedTags)) {
+      for (const t of query.includedTags) {
+        if (t?.id) withIds.push(String(t.id));
       }
     }
-    return currentDate;
+    const withoutIds = [];
+    if (Array.isArray(query?.excludedTags)) {
+      for (const t of query.excludedTags) {
+        if (t?.id) withoutIds.push(String(t.id));
+      }
+    }
+    let artistName = "";
+    try {
+      const rawArtist = query?.parameters ? query.parameters["artist"] : void 0;
+      if (Array.isArray(rawArtist)) {
+        artistName = String(rawArtist[0] ?? "").trim();
+      } else if (typeof rawArtist === "string") {
+        artistName = rawArtist.trim();
+      }
+    } catch {
+      artistName = "";
+    }
+    if (artistName) {
+      try {
+        const artistReq = App.createRequest({
+          url: `${DOMAIN}/search/artists?q=${encodeURIComponent(artistName)}`,
+          method: "GET",
+          headers: { "Accept": "application/json" }
+        });
+        const artistRes = await requestManager.schedule(artistReq, 1);
+        const artists = JSON.parse(artistRes.data ?? "[]");
+        if (Array.isArray(artists) && artists.length > 0) {
+          const match = artists.find((a) => String(a?.name ?? "").toLowerCase() === artistName.toLowerCase()) ?? artists[0];
+          if (match?.id) {
+            withIds.push(String(match.id));
+          }
+        }
+      } catch {
+      }
+    }
+    if (withIds.length > 0) {
+      params.push(`with=${withIds.join(",")}`);
+    }
+    if (withoutIds.length > 0) {
+      params.push(`without=${withoutIds.join(",")}`);
+    }
+    if (params.length === 0) {
+      return `${DOMAIN}/browse/newest/page-${page}`;
+    }
+    params.push(`page=${page}`);
+    return `${DOMAIN}/search?${params.join("&")}`;
   };
 
   // src/Hentai2Read/Hentai2ReadTags.ts
   var categories = [];
-  var tags = [];
-  var getTagId = async ($, label) => {
-    await populateTags($);
-    const category = categories.find((tag2) => tag2.label === label);
-    if (category) {
-      return category.id;
-    }
-    const tag = tags.find((tagVar) => tagVar.label === label);
-    if (tag) {
-      return tag.id;
-    }
+  var getTagId = async (label) => {
+    const category = categories.find((tag) => tag.label === label);
+    if (category) return category.id;
     return null;
   };
-  var getTags = async ($, tagSelector) => {
-    const tags2 = [];
-    for (const tagElement of $("div.col-xs-4.col-sm-3.tag-blocks", tagSelector).toArray()) {
-      const label = $("a > div", tagElement).text().trim();
-      const id = $("input", tagElement).first().attr("value")?.trim();
-      tags2.push(
-        App.createTag(
-          {
-            id: id ?? "",
-            label: decodeHTMLEntity(label)
-          }
-        )
-      );
-    }
-    return tags2;
-  };
-  var populateTags = async ($) => {
-    if (categories.length != 0 && tags.length != 0) {
+  var populateTags = async ($categoryPage) => {
+    if (categories.length !== 0) {
       return;
     }
-    categories = await getTags($, "#tab-category");
-    tags = await getTags($, "#tab-tag");
+    if ($categoryPage) {
+      try {
+        const scriptContent = $categoryPage('script[data-page="app"]').html();
+        if (scriptContent) {
+          const parsed = JSON.parse(scriptContent);
+          const catData = parsed?.props?.tags?.data ?? parsed?.props?.categories ?? [];
+          if (Array.isArray(catData)) {
+            categories = catData.filter((c) => c?.id && c?.name).map((c) => ({
+              id: String(c.id),
+              label: decodeHTMLEntity(String(c.name))
+            }));
+          }
+        }
+      } catch {
+        categories = [];
+      }
+    }
   };
 
   // src/Hentai2Read/Hentai2ReadParser.ts
-  var nextSearchPageUrl = "";
-  var parseMangaDetails = async ($, mangaId) => {
-    const mangaDetails = $("ul.list-simple-mini");
-    const titles = [decodeHTMLEntity($(".block-header.bg-black.bh-xs > h3.block-title > a").first().text().trim())];
-    const image = $("#js-linkNext > picture > img").attr("src") ?? "";
-    const status = $("li:contains(Status) > a", mangaDetails).text().trim();
-    const author = $("li:contains(Author) > a", mangaDetails).text().trim();
-    const artist = $("li:contains(Artist) > a", mangaDetails).text().trim();
-    const description = $("li:contains(Storyline) > p", mangaDetails).text().trim();
-    const arrayTags = [];
-    for (const tag of $("div.col-xs-12.col-sm-7 > ul > li:nth-child(n+11):nth-child(-n+12) > a").toArray()) {
-      const label = $(tag).text().trim();
-      const id = await getTagId($, label);
-      if (!id || !label) continue;
-      arrayTags.push({ id, label });
+  var parseInertiaProps = ($) => {
+    try {
+      const scriptContent = $('script[data-page="app"]').html();
+      if (!scriptContent) return null;
+      const parsed = JSON.parse(scriptContent);
+      return parsed.props;
+    } catch {
+      return null;
     }
-    const tagSections = [App.createTagSection({ id: "0", label: "content", tags: arrayTags.map((x) => App.createTag(x)) })];
+  };
+  var parseMangaDetails = async ($, mangaId) => {
+    const props = parseInertiaProps($);
+    const book = props?.book ?? {};
+    const titles = [decodeHTMLEntity(book.title ?? "")];
+    const image = book.cover ?? "";
+    const status = book.status?.label ?? "";
+    let author = "";
+    let artist = "";
+    const arrayTags = [];
+    const groups = Array.isArray(book.groups) ? book.groups : [];
+    for (const group of groups) {
+      const groupName = String(group.label ?? group.kind ?? "").toLowerCase();
+      const groupTags = Array.isArray(group.tags) ? group.tags : [];
+      if (groupName.includes("author") && groupTags.length > 0) {
+        author = groupTags.map((t) => t.name).join(", ");
+      }
+      if (groupName.includes("artist") && groupTags.length > 0) {
+        artist = groupTags.map((t) => t.name).join(", ");
+      }
+      if (groupName.includes("publisher") && groupTags.length > 0) {
+        const pubName = groupTags.map((t) => t.name).join(", ");
+        author = author ? `${author}, ${pubName}` : pubName;
+      }
+      for (const tag of groupTags) {
+        const id = tag.id?.toString() ?? await getTagId(tag.name);
+        if (!tag.name) continue;
+        arrayTags.push({ id: id ?? tag.name, label: decodeHTMLEntity(tag.name) });
+      }
+    }
+    const bookTags = Array.isArray(book.tags) ? book.tags : [];
+    for (const tag of bookTags) {
+      const id = tag.id?.toString() ?? await getTagId(tag.name);
+      if (!tag.name) continue;
+      if (!arrayTags.some((t) => t.label === tag.name)) {
+        arrayTags.push({ id: id ?? tag.name, label: decodeHTMLEntity(tag.name) });
+      }
+    }
+    const description = book.description || book.facts || "";
+    const tagSections = [];
+    if (arrayTags.length > 0) {
+      tagSections.push(
+        App.createTagSection({
+          id: "0",
+          label: "Tags",
+          tags: arrayTags.map((x) => App.createTag(x))
+        })
+      );
+    }
     return App.createSourceManga({
       id: mangaId,
       mangaInfo: App.createMangaInfo({
@@ -1569,60 +1621,54 @@ var _Sources = (() => {
     });
   };
   var parseChapters = ($, mangaId) => {
+    const props = parseInertiaProps($);
+    const rawChapters = Array.isArray(props?.chapters) ? props.chapters : [];
+    const bookTitle = props?.book?.title ?? "";
     const chapters = [];
-    for (const chapter of $("ul.nav-chapters > li > div.media > a").toArray()) {
-      const chapterId = $(chapter).attr("href")?.replace("https://hentai2read.com/", "")?.trim() ?? "";
-      const titleRaw = $(chapter).text().trim();
-      const title = titleRaw.substring(0, titleRaw.indexOf("uploaded")).trim();
-      const language = $("div.col-xs-12.col-md-8 > div.block-content.row.bg-white.bc-xs > div.col-xs-12.col-sm-7 > ul > li:nth-child(14) > a").text().trim();
-      let langCode = "";
-      if (language == "English") {
-        langCode = "\u{1F1EC}\u{1F1E7}";
-      }
-      const parts = chapterId.split("/");
-      const chapNum = Number(parts[parts.length - 2]);
-      const regex = /about (.*?) ago/g;
-      const match = regex.exec(titleRaw.substring(titleRaw.indexOf("uploaded")).trim());
-      let dateString = "";
-      if (match && match.length > 1) {
-        dateString = match[1]?.trim() ?? "";
-      }
-      const date = parseDate(dateString);
+    for (const ch of rawChapters) {
+      const chapterId = ch.url?.replace(/^\//, "") ?? "";
+      const title = ch.title && ch.title !== bookTitle ? ch.title : `Chapter ${ch.number}`;
+      const chapNum = parseFloat(ch.number) || 0;
+      const langCode = "\u{1F1EC}\u{1F1E7}";
+      const date = ch.date ? new Date(ch.date) : /* @__PURE__ */ new Date();
       chapters.push(
         App.createChapter({
           id: chapterId,
           chapNum,
           name: decodeHTMLEntity(title),
           time: date,
-          langCode
+          langCode,
+          locked: ch.isMembers ?? false
         })
       );
     }
     return chapters;
   };
   var parseChapterDetails = ($, mangaId, chapterId) => {
-    const regex = /'images' : \[(.*?)\]/;
-    let imageUrls = [];
-    const match = regex.exec($.html());
-    if (match && match[1]) {
-      const imagesList = match[1].replace(/\\/g, "");
-      imageUrls = JSON.parse("[" + imagesList + "]");
-      imageUrls = imageUrls.map((imageUrl) => "https://static.hentaicdn.com/hentai/" + imageUrl);
-    }
-    return App.createChapterDetails(
-      {
-        id: chapterId,
-        mangaId,
-        pages: imageUrls
+    const props = parseInertiaProps($);
+    let imageUrls = Array.isArray(props?.images) ? props.images : [];
+    imageUrls = imageUrls.map((imageUrl) => {
+      if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
+        return imageUrl;
       }
-    );
+      return "https://static.hentaicdn.com/hentai/" + imageUrl;
+    });
+    return App.createChapterDetails({
+      id: chapterId,
+      mangaId,
+      pages: imageUrls
+    });
   };
   var parseHomePageSectionMangas = ($) => {
+    const props = parseInertiaProps($);
+    const paginated = props?.books ?? props?.data ?? props ?? {};
+    const data = Array.isArray(paginated.data) ? paginated.data : [];
     const section_Array = [];
-    for (const manga of $(".col-xs-6.col-sm-4.col-md-3.col-xl-2", ".row.book-grid").toArray()) {
-      const image = $("div > div > picture > img", manga).attr("src") ?? "";
-      const title = $("div > div > a.title > span", manga).text().trim() ?? "";
-      const id = $("div > div > a.title", manga).attr("href")?.replace("https://hentai2read.com/", "")?.replace("/", "")?.trim() ?? "";
+    for (const manga of data) {
+      if (manga.type === "video" || manga.kind === "video") continue;
+      const image = manga.cover ?? "";
+      const title = manga.title ?? "";
+      const id = manga.url?.replace(/^\//, "")?.replace(/\/$/, "") ?? "";
       if (!id || !title) continue;
       section_Array.push(App.createPartialSourceManga({
         image,
@@ -1633,20 +1679,26 @@ var _Sources = (() => {
     return section_Array;
   };
   var parseSearchFields = () => {
-    const searchFields = [
-      App.createSearchField({ id: "artist", name: "Artist", placeholder: "Konomi" }),
-      App.createSearchField({ id: "character", name: "Character", placeholder: "Tifa" }),
-      App.createSearchField({ id: "release-year", name: "Release Year", placeholder: "2010" })
+    return [
+      App.createInputField({
+        id: "artist",
+        name: "Artist",
+        placeholder: "Konomi",
+        value: ""
+      })
     ];
-    return searchFields;
   };
   var parseSearchResults = ($, metadata) => {
     const page = metadata?.page ?? 1;
+    const props = parseInertiaProps($);
+    const paginated = props?.books ?? {};
+    const data = Array.isArray(paginated.data) ? paginated.data : [];
     const mangas = [];
-    for (const manga of $(".col-xs-6.col-sm-4.col-md-3.col-xl-2", ".row.book-grid").toArray()) {
-      const image = $("div > div > picture > img", manga).attr("src") ?? "";
-      const title = $("div > div > a.title > span", manga).text().trim() ?? "";
-      const id = $("div > div > a.title", manga).attr("href")?.replace("https://hentai2read.com/", "")?.replace("/", "")?.trim() ?? "";
+    for (const manga of data) {
+      if (manga.type === "video" || manga.kind === "video") continue;
+      const image = manga.cover ?? "";
+      const title = manga.title ?? "";
+      const id = manga.url?.replace(/^\//, "")?.replace(/\/$/, "") ?? "";
       if (!id || !title) continue;
       mangas.push(App.createPartialSourceManga({
         image,
@@ -1654,54 +1706,26 @@ var _Sources = (() => {
         mangaId: id
       }));
     }
-    nextSearchPageUrl = $("#js-linkNext").attr("href") ?? "";
-    metadata = !isLastPage($) ? { page: page + 1 } : void 0;
+    const currentPage = Number(paginated.page ?? page) || page;
+    const lastPage = Number(paginated.last_page ?? paginated.lastPage ?? currentPage) || currentPage;
+    const hasNext = currentPage < lastPage;
+    const nextMetadata = hasNext ? { page: currentPage + 1 } : void 0;
     return App.createPagedResults({
       results: mangas,
-      metadata
+      metadata: nextMetadata
     });
   };
-  var parseSearchTags = async ($) => {
-    await populateTags($);
-    return [App.createTagSection(
-      {
-        id: "tab-category",
-        label: "CATEGORY",
-        tags: categories
-      }
-    ), App.createTagSection(
-      {
-        id: "tab-tag",
-        label: "TAGS",
-        tags
-      }
-    )];
+  var parseSearchTags = async () => {
+    return [];
   };
   var parseViewMoreItems = ($, metadata) => {
-    const page = metadata?.page ?? 1;
-    const mangas = [];
-    for (const manga of $(".col-xs-6.col-sm-4.col-md-3.col-xl-2", ".row.book-grid").toArray()) {
-      const image = $("div > div > picture > img", manga).attr("src") ?? "";
-      const title = $("div > div > a.title > span", manga).text().trim() ?? "";
-      const id = $("div > div > a.title", manga).attr("href")?.replace("https://hentai2read.com/", "")?.replace("/", "")?.trim() ?? "";
-      if (!id || !title) continue;
-      mangas.push(App.createPartialSourceManga({
-        image,
-        title: decodeHTMLEntity(title),
-        mangaId: id
-      }));
-    }
-    metadata = !isLastPage($) ? { page: page + 1 } : void 0;
-    return App.createPagedResults({
-      results: mangas,
-      metadata
-    });
+    return parseSearchResults($, metadata);
   };
 
   // src/Hentai2Read/Hentai2Read.ts
   var DOMAIN = "https://hentai2read.com";
   var Hentai2ReadInfo = {
-    version: "1.0.1",
+    version: "2.0.0",
     name: "Hentai2Read",
     icon: "icon.png",
     author: "EmZedH",
@@ -1772,13 +1796,13 @@ var _Sources = (() => {
     async getHomePageSections(sectionCallback) {
       const sections = [
         App.createHomeSection({
-          id: "staff-pick",
+          id: "staff-picks",
           title: "Staff Pick",
-          containsMoreItems: false,
+          containsMoreItems: true,
           type: import_types.HomeSectionType.featured
         }),
         App.createHomeSection({
-          id: "most-popular",
+          id: "most-viewed",
           title: "Most Popular",
           containsMoreItems: true,
           type: import_types.HomeSectionType.singleRowNormal
@@ -1790,23 +1814,21 @@ var _Sources = (() => {
           type: import_types.HomeSectionType.singleRowNormal
         }),
         App.createHomeSection({
-          id: "last-added",
+          id: "newest",
           title: "Newest",
           containsMoreItems: true,
           type: import_types.HomeSectionType.singleRowNormal
         }),
         App.createHomeSection({
-          id: "top-rating",
+          id: "top-rated",
           title: "Top Rating",
           containsMoreItems: true,
           type: import_types.HomeSectionType.singleRowNormal
         })
       ];
+      await this.populateTags();
       for (const section of sections) {
-        let url = DOMAIN;
-        if (section.id != "staff-pick") {
-          url = `${DOMAIN}/hentai-list/all/any/all/` + section.id;
-        }
+        const url = `${DOMAIN}/browse/${section.id}/page-1`;
         const request = App.createRequest({
           url,
           method: "GET"
@@ -1815,30 +1837,16 @@ var _Sources = (() => {
         const $ = this.cheerio.load(response.data);
         section.items = parseHomePageSectionMangas($);
         sectionCallback(section);
-        this.populateTags();
       }
     }
     async getViewMoreItems(homepageSectionId, metadata) {
       const page = metadata?.page ?? 1;
-      let param = "";
-      switch (homepageSectionId) {
-        case "most-popular":
-          param = `/hentai-list/all/any/all/most-popular/${page}/`;
-          break;
-        case "trending":
-          param = `/hentai-list/all/any/all/trending/${page}/`;
-          break;
-        case "last-added":
-          param = `/hentai-list/all/any/all/last-added/${page}/`;
-          break;
-        case "top-rating":
-          param = `/hentai-list/all/any/all/top-rating/${page}/`;
-          break;
-        default:
-          throw new Error("Requested to getViewMoreItems for a section ID which doesn't exist");
+      const validSections = ["staff-picks", "most-viewed", "trending", "newest", "top-rated"];
+      if (!validSections.includes(homepageSectionId)) {
+        throw new Error(`Requested to getViewMoreItems for a section ID which doesn't exist: ${homepageSectionId}`);
       }
       const request = App.createRequest({
-        url: DOMAIN + param,
+        url: `${DOMAIN}/browse/${homepageSectionId}/page-${page}`,
         method: "GET"
       });
       const response = await this.requestManager.schedule(request, 1);
@@ -1846,47 +1854,45 @@ var _Sources = (() => {
       return parseViewMoreItems($, metadata);
     }
     async getSearchResults(query, metadata) {
-      const page = metadata?.page ?? 1;
-      let request;
-      if (page == 1) {
-        request = App.createRequest({
-          url: DOMAIN + "/hentai-list/advanced-search",
-          method: "POST",
-          data: getFormBody(query)
-        });
-      } else {
-        request = App.createRequest({
-          url: nextSearchPageUrl,
+      try {
+        const page = metadata?.page ?? 1;
+        const searchUrl = await buildSearchUrl(this.requestManager, query, page);
+        const request = App.createRequest({
+          url: searchUrl,
           method: "GET"
         });
+        const response = await this.requestManager.schedule(request, 1);
+        const $ = this.cheerio.load(response.data ?? "");
+        return parseSearchResults($, metadata);
+      } catch {
+        return App.createPagedResults({
+          results: [],
+          metadata: void 0
+        });
       }
-      const response = await this.requestManager.schedule(request, 1);
-      const $ = this.cheerio.load(response.data);
-      return parseSearchResults($, metadata);
     }
     async getSearchFields() {
       return parseSearchFields();
     }
     async getSearchTags() {
-      const request = App.createRequest({
-        url: DOMAIN + "/hentai-search",
-        method: "GET"
-      });
-      const response = await this.requestManager.schedule(request, 1);
-      const $ = this.cheerio.load(response.data);
-      return parseSearchTags($);
+      await this.populateTags();
+      return parseSearchTags();
     }
     async supportsTagExclusion() {
       return true;
     }
     async populateTags() {
-      const request = App.createRequest({
-        url: DOMAIN + "/hentai-search",
-        method: "GET"
-      });
-      const response = await this.requestManager.schedule(request, 1);
-      const $ = this.cheerio.load(response.data);
-      await populateTags($);
+      try {
+        const catRequest = App.createRequest({
+          url: `${DOMAIN}/tags/category?page=1`,
+          method: "GET"
+        });
+        const catResponse = await this.requestManager.schedule(catRequest, 1);
+        const $cat = this.cheerio.load(catResponse.data ?? "");
+        await populateTags($cat);
+      } catch {
+        await populateTags(null);
+      }
     }
   };
   return __toCommonJS(Hentai2Read_exports);
