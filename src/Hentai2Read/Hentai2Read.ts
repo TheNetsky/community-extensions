@@ -21,7 +21,6 @@ import {
 } from '@paperback/types'
 
 import {
-    nextSearchPageUrl,
     parseChapterDetails,
     parseChapters,
     parseHomePageSectionMangas,
@@ -31,14 +30,13 @@ import {
     parseSearchTags,
     parseViewMoreItems
 } from './Hentai2ReadParser'
-import { getFormBody } from './Hentai2ReadHelper'
+import { buildSearchUrl } from './Hentai2ReadHelper'
 import { populateTags } from './Hentai2ReadTags'
-
 
 export const DOMAIN = 'https://hentai2read.com'
 
 export const Hentai2ReadInfo: SourceInfo = {
-    version: '1.0.1',
+    version: '2.0.0',
     name: 'Hentai2Read',
     icon: 'icon.png',
     author: 'EmZedH',
@@ -77,7 +75,7 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
                 return response
             }
         }
-    });
+    })
 
     getMangaShareUrl(mangaId: string): string { return `${DOMAIN}/${mangaId}` }
 
@@ -94,15 +92,14 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
     }
 
     async getChapters(mangaId: string): Promise<Chapter[]> {
-
         const request = App.createRequest({
             url: `${DOMAIN}/${mangaId}`,
             method: 'GET'
         })
 
         const response = await this.requestManager.schedule(request, 1)
-
         const $ = this.cheerio.load(response.data as string)
+
         return parseChapters($, mangaId)
     }
 
@@ -113,22 +110,21 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
         })
 
         const response = await this.requestManager.schedule(request, 1)
-
         const $ = this.cheerio.load(response.data as string)
+
         return parseChapterDetails($, mangaId, chapterId)
     }
 
     async getHomePageSections(sectionCallback: (section: HomeSection) => void): Promise<void> {
-
         const sections: HomeSection[] = [
             App.createHomeSection({
-                id: 'staff-pick',
+                id: 'staff-picks',
                 title: 'Staff Pick',
-                containsMoreItems: false,
+                containsMoreItems: true,
                 type: HomeSectionType.featured
             }),
             App.createHomeSection({
-                id: 'most-popular',
+                id: 'most-viewed',
                 title: 'Most Popular',
                 containsMoreItems: true,
                 type: HomeSectionType.singleRowNormal
@@ -140,92 +136,75 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
                 type: HomeSectionType.singleRowNormal
             }),
             App.createHomeSection({
-                id: 'last-added',
+                id: 'newest',
                 title: 'Newest',
                 containsMoreItems: true,
                 type: HomeSectionType.singleRowNormal
             }),
             App.createHomeSection({
-                id: 'top-rating',
+                id: 'top-rated',
                 title: 'Top Rating',
                 containsMoreItems: true,
                 type: HomeSectionType.singleRowNormal
             })
         ]
 
+        await this.populateTags()
+
         for (const section of sections) {
-            let url = DOMAIN
-            if (section.id != 'staff-pick') {
-                url = `${DOMAIN}/hentai-list/all/any/all/` + section.id
-            }
+            const url = `${DOMAIN}/browse/${section.id}/page-1`
             const request = App.createRequest({
                 url: url,
                 method: 'GET'
             })
 
             const response = await this.requestManager.schedule(request, 1)
-
             const $ = this.cheerio.load(response.data as string)
 
             section.items = parseHomePageSectionMangas($)
             sectionCallback(section)
-            this.populateTags()
         }
     }
 
     async getViewMoreItems(homepageSectionId: string, metadata: any): Promise<PagedResults> {
         const page: number = metadata?.page ?? 1
-        let param = ''
+        const validSections = ['staff-picks', 'most-viewed', 'trending', 'newest', 'top-rated']
 
-        switch (homepageSectionId) {
-            case 'most-popular':
-                param = `/hentai-list/all/any/all/most-popular/${page}/`
-                break
-            case 'trending':
-                param = `/hentai-list/all/any/all/trending/${page}/`
-                break
-            case 'last-added':
-                param = `/hentai-list/all/any/all/last-added/${page}/`
-                break
-            case 'top-rating':
-                param = `/hentai-list/all/any/all/top-rating/${page}/`
-                break
-            default:
-                throw new Error('Requested to getViewMoreItems for a section ID which doesn\'t exist')
+        if (!validSections.includes(homepageSectionId)) {
+            throw new Error(`Requested to getViewMoreItems for a section ID which doesn't exist: ${homepageSectionId}`)
         }
+
         const request = App.createRequest({
-            url: DOMAIN + param,
+            url: `${DOMAIN}/browse/${homepageSectionId}/page-${page}`,
             method: 'GET'
         })
 
         const response = await this.requestManager.schedule(request, 1)
-
         const $ = this.cheerio.load(response.data as string)
+
         return parseViewMoreItems($, metadata)
     }
 
     async getSearchResults(query: SearchRequest, metadata: any): Promise<PagedResults> {
-        const page: number = metadata?.page ?? 1
-        let request: Request
-        if (page == 1) {
-            request = App.createRequest({
-                url: DOMAIN + '/hentai-list/advanced-search',
-                method: 'POST',
-                data: getFormBody(query)
-            })
-        }
-        else {
-            request = App.createRequest({
-                url: nextSearchPageUrl,
+        try {
+            const page: number = metadata?.page ?? 1
+            const searchUrl = await buildSearchUrl(this.requestManager, query, page)
+
+            const request = App.createRequest({
+                url: searchUrl,
                 method: 'GET'
             })
+
+            const response = await this.requestManager.schedule(request, 1)
+            const $ = this.cheerio.load((response.data as string) ?? '')
+
+            return parseSearchResults($, metadata)
+        } catch {
+            return App.createPagedResults({
+                results: [],
+                metadata: undefined
+            })
         }
-
-        const response = await this.requestManager.schedule(request, 1)
-
-        const $ = this.cheerio.load(response.data as string)
-
-        return parseSearchResults($, metadata)
     }
 
     async getSearchFields(): Promise<SearchField[]> {
@@ -233,18 +212,8 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
     }
 
     async getSearchTags(): Promise<TagSection[]> {
-
-        const request = App.createRequest({
-            url: DOMAIN + '/hentai-search',
-            method: 'GET'
-
-        })
-
-        const response = await this.requestManager.schedule(request, 1)
-
-        const $ = this.cheerio.load(response.data as string)
-
-        return parseSearchTags($)
+        await this.populateTags()
+        return parseSearchTags()
     }
 
     async supportsTagExclusion(): Promise<boolean> {
@@ -252,15 +221,17 @@ export class Hentai2Read implements SearchResultsProviding, MangaProviding, Chap
     }
 
     private async populateTags() {
+        try {
+            const catRequest = App.createRequest({
+                url: `${DOMAIN}/tags/category?page=1`,
+                method: 'GET'
+            })
+            const catResponse = await this.requestManager.schedule(catRequest, 1)
+            const $cat = this.cheerio.load((catResponse.data as string) ?? '')
 
-        const request = App.createRequest({
-            url: DOMAIN + '/hentai-search',
-            method: 'GET'
-
-        })
-        const response = await this.requestManager.schedule(request, 1)
-
-        const $ = this.cheerio.load(response.data as string)
-        await populateTags($)
+            await populateTags($cat)
+        } catch {
+            await populateTags(null)
+        }
     }
 }
